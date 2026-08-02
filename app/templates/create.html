@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Create a game: LoadoutDraft{% endblock %}
+{% block content %}
+{% include "_nav.html" %}
+
+<div class="container-narrow" style="padding-bottom: 6rem;">
+  <h1 style="margin-top: 2.5rem;">Create a game</h1>
+  <p class="muted" style="margin-top: 0.5rem;">Pick an arena, set the rules, get a code to share.</p>
+
+  <div class="wizard-step">
+    <p class="eyebrow">1. Category</p>
+    <div class="option-grid">
+      {% for category in categories %}
+      <button type="button" class="option category-option" data-slug="{{ category.slug }}">
+        <span class="option-emoji">{{ category.emoji }}</span>
+        <span class="option-name">{{ category.name }}</span>
+      </button>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="wizard-step" id="step-subcategory" hidden>
+    <p class="eyebrow">2. Arena</p>
+    <div class="option-grid sub">
+      {% for category in categories %}
+      {% for sub in category.subcategories %}
+      <button type="button" class="option wide subcategory-option" data-category="{{ category.slug }}" data-id="{{ sub.id }}" hidden>
+        <span class="option-emoji">{{ sub.emoji }}</span>
+        <strong>{{ sub.name }}</strong>
+        <span class="muted" style="font-size: 0.8rem;">{{ sub.description }}</span>
+        <span class="mono" style="font-size: 0.7rem; color: var(--cream-400);">{{ sub.itemCount }} items</span>
+      </button>
+      {% endfor %}
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="wizard-step" id="step-rules" hidden>
+    <p class="eyebrow">3. Rules</p>
+    <div class="number-fields">
+      <div class="number-field">
+        <label>Players</label>
+        <div class="stepper" data-field="maxPlayers" data-min="2" data-max="4" data-value="4">
+          <button type="button" data-dir="-1" aria-label="Fewer players">-</button>
+          <span>4</span>
+          <button type="button" data-dir="1" aria-label="More players">+</button>
+        </div>
+      </div>
+      <div class="number-field">
+        <label>Budget ($)</label>
+        <div class="stepper" data-field="budget" data-min="5" data-max="200" data-value="20">
+          <button type="button" data-dir="-1" aria-label="Lower budget">-</button>
+          <span>20</span>
+          <button type="button" data-dir="1" aria-label="Higher budget">+</button>
+        </div>
+      </div>
+      <div class="number-field">
+        <label>Loadout slots</label>
+        <div class="stepper" data-field="slots" data-min="1" data-max="10" data-value="5">
+          <button type="button" data-dir="-1" aria-label="Fewer slots">-</button>
+          <span>5</span>
+          <button type="button" data-dir="1" aria-label="More slots">+</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p id="form-error" class="banner error" hidden></p>
+
+  <button id="submit-btn" class="btn btn-primary btn-block" style="margin-top: 2rem;" disabled>Create a game</button>
+</div>
+
+<script src="/static/create.js"></script>
+{% endblock %}

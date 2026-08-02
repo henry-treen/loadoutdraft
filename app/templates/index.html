@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block content %}
+{% include "_nav.html" %}
+
+<section class="container hero">
+  <div class="hero-copy">
+    <h1>Auction-draft your loadout, live</h1>
+    <p class="muted">
+      Pick a category, set the budget, and bid live against up to three
+      friends for every item that comes up. Highest bid wins the slot.
+    </p>
+    <div class="cta-row">
+      <a href="/create" class="btn btn-primary">Create a game</a>
+      <a href="/join" class="btn btn-outline">Join with a code</a>
+    </div>
+  </div>
+  <div>
+    <svg viewBox="0 0 640 480" fill="none" role="img" aria-label="A glowing auction board with item cards, a countdown ring, and a gavel over a stack of coins" style="width: 100%; height: auto;">
+      <defs>
+        <radialGradient id="ld-glow" cx="50%" cy="42%" r="65%">
+          <stop offset="0%" stop-color="#223357" />
+          <stop offset="100%" stop-color="#101B33" />
+        </radialGradient>
+        <linearGradient id="ld-card-rare" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#4C8DFF" stop-opacity="0.35" />
+          <stop offset="100%" stop-color="#182849" />
+        </linearGradient>
+        <linearGradient id="ld-card-epic" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#9B5DE5" stop-opacity="0.35" />
+          <stop offset="100%" stop-color="#182849" />
+        </linearGradient>
+        <linearGradient id="ld-card-gold" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#E8B23D" stop-opacity="0.45" />
+          <stop offset="100%" stop-color="#182849" />
+        </linearGradient>
+      </defs>
+      <rect width="640" height="480" rx="24" fill="url(#ld-glow)" />
+      <g>
+        <rect x="70" y="90" width="120" height="88" rx="14" fill="url(#ld-card-rare)" stroke="#4C8DFF" stroke-opacity="0.5" />
+        <rect x="86" y="106" width="88" height="10" rx="5" fill="#4C8DFF" fill-opacity="0.6" />
+        <rect x="86" y="124" width="60" height="8" rx="4" fill="#B9C2D9" fill-opacity="0.4" />
+        <rect x="452" y="70" width="120" height="88" rx="14" fill="url(#ld-card-epic)" stroke="#9B5DE5" stroke-opacity="0.5" />
+        <rect x="468" y="86" width="88" height="10" rx="5" fill="#9B5DE5" fill-opacity="0.6" />
+        <rect x="468" y="104" width="60" height="8" rx="4" fill="#B9C2D9" fill-opacity="0.4" />
+        <rect x="440" y="300" width="130" height="94" rx="14" fill="url(#ld-card-gold)" stroke="#E8B23D" stroke-opacity="0.6" />
+        <rect x="458" y="318" width="94" height="10" rx="5" fill="#E8B23D" fill-opacity="0.7" />
+        <rect x="458" y="336" width="64" height="8" rx="4" fill="#B9C2D9" fill-opacity="0.4" />
+      </g>
+      <circle cx="176" cy="330" r="46" fill="none" stroke="#2C3E63" stroke-width="8" />
+      <circle cx="176" cy="330" r="46" fill="none" stroke="#E8B23D" stroke-width="8" stroke-linecap="round" stroke-dasharray="180 289" transform="rotate(-90 176 330)" />
+      <text x="176" y="337" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="26" fill="#F3EEE2">07</text>
+      <g>
+        <ellipse cx="330" cy="392" rx="46" ry="12" fill="#CF9A29" />
+        <ellipse cx="330" cy="380" rx="46" ry="12" fill="#E8B23D" />
+        <ellipse cx="330" cy="368" rx="40" ry="11" fill="#CF9A29" />
+        <ellipse cx="330" cy="357" rx="34" ry="10" fill="#E8B23D" />
+      </g>
+      <g transform="translate(300 210) rotate(-32)">
+        <rect x="-10" y="0" width="20" height="72" rx="8" fill="#F3EEE2" fill-opacity="0.85" />
+        <rect x="-28" y="66" width="56" height="30" rx="9" fill="#E8B23D" />
+      </g>
+      <path d="M190 130 C 260 90, 380 90, 452 108" stroke="#B9C2D9" stroke-opacity="0.25" stroke-width="2" fill="none" />
+      <path d="M150 178 C 220 260, 340 320, 440 340" stroke="#B9C2D9" stroke-opacity="0.25" stroke-width="2" fill="none" />
+    </svg>
+  </div>
+</section>
+
+<section class="container" style="padding: 4rem 0;">
+  <p class="eyebrow">How it works</p>
+  <h2 style="margin-top: 0.5rem;">Reveal. Bid. Build.</h2>
+  <div class="steps">
+    <div>
+      <p class="step-num">01</p>
+      <p class="step-title">An item is revealed</p>
+      <p class="step-body">One item drops at a time from the pool, shuffled fresh for every game.</p>
+    </div>
+    <div>
+      <p class="step-num">02</p>
+      <p class="step-title">Everyone bids live</p>
+      <p class="step-body">A countdown runs while players call out higher bids from their own device.</p>
+    </div>
+    <div>
+      <p class="step-num">03</p>
+      <p class="step-title">Highest bid wins the slot</p>
+      <p class="step-body">The winner spends from their budget and fills a loadout slot. Repeat until the pool runs dry.</p>
+    </div>
+  </div>
+</section>
+
+<section class="container" style="padding: 4rem 0;">
+  <h2>Pick your arena</h2>
+  <div class="tile-grid">
+    {% for category in categories %}
+    {% for sub in category.subcategories %}
+    <div class="tile">
+      <span class="tile-emoji">{{ sub.emoji }}</span>
+      <p class="tile-title">{{ sub.name }}</p>
+      <p class="tile-desc">{{ sub.description }}</p>
+      <p class="tile-count">{{ sub.itemCount }} items in the pool</p>
+    </div>
+    {% endfor %}
+    {% endfor %}
+  </div>
+</section>
+
+<section class="band">
+  <div class="container band-inner">
+    <h2>Get your friends in a room and start bidding</h2>
+    <div class="cta-row" style="margin-top: 0;">
+      <a href="/create" class="btn btn-primary">Create a game</a>
+      <a href="/join" class="btn btn-outline">Join with a code</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: loadoutdraft
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: LOADOUTDRAFT_DB
+        value: /srv/catalog.db

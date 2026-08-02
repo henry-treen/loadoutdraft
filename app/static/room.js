@@ -1,0 +1,304 @@
+(function () {
+  const CODE = window.LOADOUTDRAFT_CODE;
+  const TOKEN_KEY = `loadoutdraft:${CODE}:token`;
+
+  const TIER_LABEL = { common: "Common", uncommon: "Uncommon", rare: "Rare", epic: "Epic", legendary: "Legendary" };
+  const TIER_COLOR = {
+    common: "var(--tier-common)",
+    uncommon: "var(--tier-uncommon)",
+    rare: "var(--tier-rare)",
+    epic: "var(--tier-epic)",
+    legendary: "var(--tier-legendary)",
+  };
+
+  const loadingView = document.getElementById("loading-view");
+  const nameGateView = document.getElementById("name-gate-view");
+  const notFoundView = document.getElementById("not-found-view");
+  const roomView = document.getElementById("room-view");
+  const roomBody = document.getElementById("room-body");
+  const spectatorBanner = document.getElementById("spectator-banner");
+  const errorBanner = document.getElementById("error-banner");
+  const reconnectingBadge = document.getElementById("reconnecting-badge");
+
+  let ws = null;
+  let room = null;
+  let yourPlayerId = null;
+  let spectator = false;
+  let bidAmount = 0;
+  let lastMinBid = null;
+  let countdownInterval = null;
+  let quickFailCount = 0;
+
+  function showView(view) {
+    [loadingView, nameGateView, notFoundView, roomView].forEach((v) => (v.hidden = v !== view));
+  }
+
+  function connect(name) {
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const params = new URLSearchParams();
+    const token = window.localStorage.getItem(TOKEN_KEY);
+    if (token) params.set("token", token);
+    else if (name) params.set("name", name);
+
+    const connectStartedAt = Date.now();
+    const socket = new WebSocket(`${proto}//${window.location.host}/ws/room/${CODE}?${params}`);
+    ws = socket;
+
+    socket.addEventListener("open", () => {
+      quickFailCount = 0;
+      reconnectingBadge.hidden = true;
+    });
+
+    socket.addEventListener("message", (event) => {
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      if (msg.type === "welcome") {
+        yourPlayerId = msg.playerId;
+        spectator = msg.spectator;
+        if (msg.playerId) window.localStorage.setItem(TOKEN_KEY, msg.playerId);
+        errorBanner.hidden = true;
+        showView(roomView);
+        spectatorBanner.hidden = !spectator;
+      } else if (msg.type === "state") {
+        room = msg.room;
+        render();
+      } else if (msg.type === "error") {
+        errorBanner.textContent = msg.message;
+        errorBanner.hidden = false;
+        setTimeout(() => (errorBanner.hidden = true), 4000);
+      }
+    });
+
+    socket.addEventListener("close", () => {
+      if (Date.now() - connectStartedAt < 800) quickFailCount += 1;
+      else quickFailCount = 0;
+
+      if (quickFailCount >= 3) {
+        showView(notFoundView);
+        return;
+      }
+      reconnectingBadge.hidden = roomView.hidden;
+      setTimeout(() => connect(name), 1500);
+    });
+  }
+
+  function send(message) {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+  }
+
+  function init() {
+    const token = window.localStorage.getItem(TOKEN_KEY);
+    if (token) {
+      connect(null);
+      return;
+    }
+    showView(nameGateView);
+    const form = document.getElementById("name-form");
+    const input = document.getElementById("name-input");
+    const submit = document.getElementById("name-submit");
+    input.addEventListener("input", () => (submit.disabled = !input.value.trim()));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const name = input.value.trim().slice(0, 24);
+      if (!name) return;
+      showView(loadingView);
+      connect(name);
+    });
+  }
+
+  function render() {
+    if (!room) return;
+    if (room.status === "lobby") renderLobby();
+    else if (room.status === "active") renderActive();
+    else renderResults();
+  }
+
+  function tierBadge(tier) {
+    const color = TIER_COLOR[tier];
+    return `<span class="tier-badge" style="color:${color};border-color:${color};background:color-mix(in oklab, ${color} 14%, transparent);">
+      <span class="tier-dot" style="background:${color};"></span>${TIER_LABEL[tier]}
+    </span>`;
+  }
+
+  function renderLobby() {
+    clearInterval(countdownInterval);
+    const you = room.players.find((p) => p.id === yourPlayerId) || null;
+    const canStart = room.players.length >= 2;
+    const openSeats = Math.max(0, room.maxPlayers - room.players.length);
+
+    let playersHtml = room.players
+      .map(
+        (p) => `<div class="player-row"><span>${escapeHtml(p.name)}</span>${p.isHost ? '<span class="host-tag">Host</span>' : ""}</div>`,
+      )
+      .join("");
+    for (let i = 0; i < openSeats; i++) {
+      playersHtml += `<div class="player-row empty">Open seat</div>`;
+    }
+
+    const startHtml = you && you.isHost
+      ? `<button id="start-btn" class="btn btn-primary start-btn" ${canStart ? "" : "disabled"}>
+           <span class="ready-dot ${canStart ? "" : "pulse"}"></span>
+           ${canStart ? "Start game" : "Need 2 players"}
+         </button>`
+      : `<p class="muted" style="margin-top: 2rem;">Waiting on the host to start the game.</p>`;
+
+    roomBody.innerHTML = `
+      <p class="eyebrow">${room.subcategoryEmoji} ${escapeHtml(room.subcategoryName)}</p>
+      <h1 style="margin-top: 0.5rem;">Waiting for players</h1>
+      <p class="muted" style="margin-top: 0.5rem;">
+        Budget $${room.budget} per player, ${room.slots} loadout slots, up to ${room.maxPlayers} players.
+        Share the room code above to invite friends.
+      </p>
+      <div class="player-list">${playersHtml}</div>
+      ${startHtml}
+    `;
+
+    const startBtn = document.getElementById("start-btn");
+    if (startBtn) startBtn.addEventListener("click", () => send({ type: "start_game" }));
+  }
+
+  function renderActive() {
+    const you = room.players.find((p) => p.id === yourPlayerId) || null;
+    const bidder = room.players.find((p) => p.id === room.currentBidderId) || null;
+    const item = room.currentItem;
+    const minBid = room.currentBid + 1;
+    const canBid = !!you && you.slotsRemaining > 0 && you.budgetRemaining >= minBid;
+
+    if (lastMinBid !== minBid) {
+      bidAmount = minBid;
+      lastMinBid = minBid;
+    }
+    const maxAllowed = you ? Math.max(minBid, you.budgetRemaining) : minBid;
+    bidAmount = Math.min(Math.max(bidAmount, minBid), maxAllowed);
+
+    const itemHtml = item
+      ? `<div class="item-card">
+           <span class="item-emoji">${item.emoji}</span>
+           <h2 class="item-name">${escapeHtml(item.name)}</h2>
+           ${tierBadge(item.tier)}
+           <p class="item-blurb">${escapeHtml(item.blurb)}</p>
+           <div class="bid-panel">
+             <p class="bid-amount">$${room.currentBid}</p>
+             <p class="bid-status">${bidder ? `${escapeHtml(bidder.name)} is winning` : "No bids yet"}</p>
+           </div>
+         </div>`
+      : `<div class="item-card"><p class="muted">Waiting for the next item...</p></div>`;
+
+    const bidControlHtml = you
+      ? `<div class="bid-control">
+           <button class="step" id="bid-dec" ${!canBid || bidAmount <= minBid ? "disabled" : ""} aria-label="Lower bid">-</button>
+           <span class="bid-value">$${bidAmount}</span>
+           <button class="step" id="bid-inc" ${!canBid || bidAmount >= maxAllowed ? "disabled" : ""} aria-label="Raise bid">+</button>
+           <button class="btn btn-primary" id="bid-submit" ${!canBid ? "disabled" : ""} style="margin-left: 0.5rem;">Place bid</button>
+         </div>`
+      : `<p class="muted" style="margin-top: 1.5rem; text-align: center;">You are watching this round.</p>`;
+
+    const sidebarHtml = room.players
+      .map((p) => {
+        const pct = Math.max(0, Math.min(100, (p.budgetRemaining / room.budget) * 100));
+        const wonHtml = p.wonItems
+          .map(
+            (w) => `<li><span>${w.emoji} ${escapeHtml(w.name)}</span><span class="mono">$${w.price}</span></li>`,
+          )
+          .join("");
+        return `<div class="player-card ${p.id === yourPlayerId ? "you" : ""}">
+          <div class="player-card-head"><span>${escapeHtml(p.name)}${p.id === yourPlayerId ? " (you)" : ""}</span><span class="mono" style="color: var(--gold-500);">$${p.budgetRemaining}</span></div>
+          <div class="budget-bar"><div class="budget-bar-fill" style="width:${pct}%;"></div></div>
+          ${wonHtml ? `<ul class="won-list">${wonHtml}</ul>` : ""}
+        </div>`;
+      })
+      .join("");
+
+    roomBody.innerHTML = `
+      <div class="auction-layout">
+        <div>
+          <div class="round-head">
+            <p class="eyebrow">Item ${room.itemsResolved + 1} of ${room.itemsTotal}</p>
+            <span id="timer" class="timer">0</span>
+          </div>
+          ${itemHtml}
+          ${bidControlHtml}
+        </div>
+        <aside class="sidebar">${sidebarHtml}</aside>
+      </div>
+    `;
+
+    const decBtn = document.getElementById("bid-dec");
+    const incBtn = document.getElementById("bid-inc");
+    const bidValue = roomBody.querySelector(".bid-value");
+    const submitBtn = document.getElementById("bid-submit");
+
+    if (decBtn) {
+      decBtn.addEventListener("click", () => {
+        bidAmount = Math.max(minBid, bidAmount - 1);
+        bidValue.textContent = `$${bidAmount}`;
+        decBtn.disabled = bidAmount <= minBid;
+      });
+    }
+    if (incBtn) {
+      incBtn.addEventListener("click", () => {
+        bidAmount = Math.min(maxAllowed, bidAmount + 1);
+        bidValue.textContent = `$${bidAmount}`;
+        incBtn.disabled = bidAmount >= maxAllowed;
+      });
+    }
+    if (submitBtn) {
+      submitBtn.addEventListener("click", () => send({ type: "place_bid", amount: bidAmount }));
+    }
+
+    clearInterval(countdownInterval);
+    tickTimer();
+    countdownInterval = setInterval(tickTimer, 200);
+  }
+
+  function tickTimer() {
+    const el = document.getElementById("timer");
+    if (!el || !room || !room.roundEndsAt) return;
+    const secondsLeft = Math.max(0, Math.ceil((room.roundEndsAt - Date.now()) / 1000));
+    el.textContent = String(secondsLeft);
+    el.classList.toggle("danger", secondsLeft <= 3);
+  }
+
+  function renderResults() {
+    clearInterval(countdownInterval);
+    const sorted = [...room.players].sort((a, b) => b.wonItems.length - a.wonItems.length);
+
+    const cardsHtml = sorted
+      .map((p) => {
+        const spent = room.budget - p.budgetRemaining;
+        const itemsHtml = p.wonItems.length
+          ? p.wonItems
+              .map(
+                (w) =>
+                  `<div class="result-item-row"><span>${w.emoji} ${escapeHtml(w.name)} ${tierBadge(w.tier)}</span><span class="mono">$${w.price}</span></div>`,
+              )
+              .join("")
+          : `<p class="muted" style="margin-top: 0.6rem; font-size: 0.9rem;">Walked away empty-handed.</p>`;
+        return `<div class="card ${p.id === yourPlayerId ? "you" : ""}" style="${p.id === yourPlayerId ? "border-color: var(--gold-500);" : ""}">
+          <div class="result-card-head">
+            <h3>${escapeHtml(p.name)}${p.id === yourPlayerId ? " (you)" : ""}</h3>
+            <span class="mono muted" style="font-size: 0.85rem;">$${spent} spent</span>
+          </div>
+          ${itemsHtml}
+        </div>`;
+      })
+      .join("");
+
+    roomBody.innerHTML = `
+      <p class="eyebrow">${room.subcategoryEmoji} ${escapeHtml(room.subcategoryName)}</p>
+      <h1 style="margin-top: 0.5rem;">Final loadouts</h1>
+      <p class="muted" style="margin-top: 0.5rem;">The draft is over. Here is what everyone walked away with.</p>
+      <div class="results-grid">${cardsHtml}</div>
+    `;
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  init();
+})();

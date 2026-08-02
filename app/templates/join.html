@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Join a game: LoadoutDraft{% endblock %}
+{% block content %}
+{% include "_nav.html" %}
+
+<div class="container-tight" style="min-height: calc(100dvh - 6rem); display: flex; flex-direction: column; justify-content: center; text-align: center;">
+  <h1>Join a game</h1>
+  <p class="muted" style="margin-top: 0.5rem;">Enter the room code your host shared with you.</p>
+
+  <form id="join-form" style="margin-top: 2rem; text-align: left;">
+    <label for="code-input" style="font-size: 0.75rem; font-weight: 500; color: var(--cream-400);">Room code</label>
+    <input
+      id="code-input"
+      class="text-input code"
+      style="margin-top: 0.4rem;"
+      maxlength="8"
+      autofocus
+      autocomplete="off"
+      placeholder="ABCDE"
+    />
+    <button type="submit" id="join-submit" class="btn btn-primary btn-block" style="margin-top: 1.5rem;" disabled>
+      Continue
+    </button>
+  </form>
+</div>
+
+<script>
+  const form = document.getElementById("join-form");
+  const input = document.getElementById("code-input");
+  const submitBtn = document.getElementById("join-submit");
+
+  input.addEventListener("input", () => {
+    input.value = input.value.toUpperCase();
+    submitBtn.disabled = !input.value.trim();
+  });
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const code = input.value.trim();
+    if (!code) return;
+    window.location.href = `/room/${code}`;
+  });
+</script>
+{% endblock %}
