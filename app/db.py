@@ -7,7 +7,7 @@ import os
 import sqlite3
 from contextlib import contextmanager
 
-from .catalog_data import CATEGORIES, SUBCATEGORIES, ITEMS
+from .catalog import CATEGORIES, SUBCATEGORIES, ITEMS
 
 DB_PATH = os.environ.get("LOADOUTDRAFT_DB", os.path.join(os.path.dirname(__file__), "..", "catalog.db"))
 
@@ -97,6 +97,12 @@ def init_db():
                 "INSERT OR IGNORE INTO categories (slug, name, emoji, position) VALUES (?, ?, ?, ?)",
                 (cat["slug"], cat["name"], cat["emoji"], i),
             )
+            # Keep display fields current when the catalog is edited; the row's
+            # id (and any games referencing it) is preserved.
+            conn.execute(
+                "UPDATE categories SET name = ?, emoji = ?, position = ? WHERE slug = ?",
+                (cat["name"], cat["emoji"], i, cat["slug"]),
+            )
 
         for i, sub in enumerate(SUBCATEGORIES):
             category_id = conn.execute(
@@ -107,6 +113,12 @@ def init_db():
                    (category_id, slug, name, description, emoji, image_url, position)
                    VALUES (?, ?, ?, ?, ?, ?, ?)""",
                 (category_id, sub["slug"], sub["name"], sub["description"], sub["emoji"], sub.get("image_url"), i),
+            )
+            conn.execute(
+                """UPDATE subcategories
+                   SET category_id = ?, name = ?, description = ?, emoji = ?, image_url = ?, position = ?
+                   WHERE slug = ?""",
+                (category_id, sub["name"], sub["description"], sub["emoji"], sub.get("image_url"), i, sub["slug"]),
             )
 
         for sub_slug, items in ITEMS.items():

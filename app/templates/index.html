@@ -88,23 +88,21 @@
 </section>
 
 <section class="container" style="padding: 4rem 0;">
-  <h2>Pick your arena</h2>
+  <div class="section-head">
+    <h2>Pick your arena</h2>
+    <p class="mono muted" style="font-size: 0.8rem;">{{ subcategory_count }} pools, {{ item_count }} items</p>
+  </div>
   <div class="tile-grid">
     {% for category in categories %}
-    {% for sub in category.subcategories %}
     <div class="tile">
-      {% if sub.imageUrl %}
-      <div class="tile-image" style="background-image: url('{{ sub.imageUrl }}');">
-        <span class="tile-emoji-badge">{{ sub.emoji }}</span>
-      </div>
-      {% else %}
-      <span class="tile-emoji">{{ sub.emoji }}</span>
-      {% endif %}
-      <p class="tile-title">{{ sub.name }}</p>
-      <p class="tile-desc">{{ sub.description }}</p>
-      <p class="tile-count">{{ sub.itemCount }} items in the pool</p>
+      <span class="tile-emoji">{{ category.emoji }}</span>
+      <p class="tile-title">{{ category.name }}</p>
+      <ul class="tile-sublist">
+        {% for sub in category.subcategories %}
+        <li>{{ sub.emoji }} {{ sub.name }}</li>
+        {% endfor %}
+      </ul>
     </div>
-    {% endfor %}
     {% endfor %}
   </div>
 </section>

@@ -27,7 +27,18 @@ def on_startup():
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request, "categories": db.get_catalog()})
+    categories = db.get_catalog()
+    subcategory_count = sum(len(c["subcategories"]) for c in categories)
+    item_count = sum(s["itemCount"] for c in categories for s in c["subcategories"])
+    return templates.TemplateResponse(
+        "index.html",
+        {
+            "request": request,
+            "categories": categories,
+            "subcategory_count": subcategory_count,
+            "item_count": item_count,
+        },
+    )
 
 
 @app.get("/create", response_class=HTMLResponse)

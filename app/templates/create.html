@@ -8,23 +8,34 @@
   <p class="muted" style="margin-top: 0.5rem;">Pick an arena, set the rules, get a code to share.</p>
 
   <div class="wizard-step">
-    <p class="eyebrow">1. Category</p>
-    <div class="option-grid">
+    <div class="step-head">
+      <p class="eyebrow">1. Category</p>
+      <input id="arena-search" class="search-input" type="search" placeholder="Search all arenas..." autocomplete="off" />
+    </div>
+    <div class="option-grid" id="category-grid">
       {% for category in categories %}
       <button type="button" class="option category-option" data-slug="{{ category.slug }}">
         <span class="option-emoji">{{ category.emoji }}</span>
         <span class="option-name">{{ category.name }}</span>
+        <span class="option-count mono">{{ category.subcategories|length }}</span>
       </button>
       {% endfor %}
     </div>
   </div>
 
   <div class="wizard-step" id="step-subcategory" hidden>
-    <p class="eyebrow">2. Arena</p>
-    <div class="option-grid sub">
+    <p class="eyebrow" id="subcategory-label">2. Arena</p>
+    <div class="option-grid sub" id="subcategory-grid">
       {% for category in categories %}
       {% for sub in category.subcategories %}
-      <button type="button" class="option wide subcategory-option" data-category="{{ category.slug }}" data-id="{{ sub.id }}" hidden>
+      <button
+        type="button"
+        class="option wide subcategory-option"
+        data-category="{{ category.slug }}"
+        data-id="{{ sub.id }}"
+        data-search="{{ sub.name|lower }} {{ category.name|lower }} {{ sub.description|lower }}"
+        hidden
+      >
         <span class="option-emoji">{{ sub.emoji }}</span>
         <strong>{{ sub.name }}</strong>
         <span class="muted" style="font-size: 0.8rem;">{{ sub.description }}</span>
@@ -33,6 +44,7 @@
       {% endfor %}
       {% endfor %}
     </div>
+    <p id="no-results" class="muted" style="font-size: 0.875rem;" hidden>No arenas match that search.</p>
   </div>
 
   <div class="wizard-step" id="step-rules" hidden>
