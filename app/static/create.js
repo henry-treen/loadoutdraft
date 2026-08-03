@@ -92,18 +92,83 @@
     });
   });
 
-  submitBtn.addEventListener("click", async () => {
-    if (!selectedSubcategoryId) return;
-    submitBtn.disabled = true;
-    submitBtn.textContent = "Creating...";
-    formError.hidden = true;
+  // ---- custom pool mode ---------------------------------------------------
 
+  const MIN_CUSTOM_ITEMS = 4;
+  const presetMode = document.getElementById("preset-mode");
+  const customMode = document.getElementById("custom-mode");
+  const customTitle = document.getElementById("custom-title");
+  const customItems = document.getElementById("custom-items");
+  const customCount = document.getElementById("custom-count");
+  let mode = "preset";
+
+  function parseCustomItems() {
+    const seen = new Set();
+    const out = [];
+    customItems.value.split("\n").forEach((line) => {
+      const name = line.trim().replace(/\s+/g, " ").slice(0, 60);
+      if (!name) return;
+      const key = name.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(name);
+    });
+    return out;
+  }
+
+  function refreshCustomState() {
+    const items = parseCustomItems();
+    const enough = items.length >= MIN_CUSTOM_ITEMS;
+    customCount.textContent = `${items.length} item${items.length === 1 ? "" : "s"}`;
+    customCount.style.color = enough ? "var(--tier-uncommon)" : "var(--cream-400)";
+    stepRules.hidden = !enough;
+    submitBtn.disabled = !enough;
+  }
+
+  document.querySelectorAll(".mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".mode-btn").forEach((b) => b.classList.remove("selected"));
+      btn.classList.add("selected");
+      mode = btn.dataset.mode;
+      formError.hidden = true;
+
+      const custom = mode === "custom";
+      presetMode.hidden = custom;
+      customMode.hidden = !custom;
+
+      if (custom) {
+        clearSelection();
+        refreshCustomState();
+      } else {
+        stepRules.hidden = !selectedSubcategoryId;
+        submitBtn.disabled = !selectedSubcategoryId;
+      }
+    });
+  });
+
+  customItems.addEventListener("input", refreshCustomState);
+
+  submitBtn.addEventListener("click", async () => {
     const body = {
-      subcategoryId: selectedSubcategoryId,
       budget: Number(document.querySelector('.stepper[data-field="budget"]').dataset.value),
       slots: Number(document.querySelector('.stepper[data-field="slots"]').dataset.value),
       maxPlayers: Number(document.querySelector('.stepper[data-field="maxPlayers"]').dataset.value),
     };
+
+    if (mode === "custom") {
+      const items = parseCustomItems();
+      if (items.length < MIN_CUSTOM_ITEMS) return;
+      body.customItems = items;
+      const title = customTitle.value.trim();
+      if (title) body.customTitle = title;
+    } else {
+      if (!selectedSubcategoryId) return;
+      body.subcategoryId = selectedSubcategoryId;
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Creating...";
+    formError.hidden = true;
 
     try {
       const res = await fetch("/api/games", {
@@ -111,11 +176,18 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) throw new Error("request failed");
+      if (!res.ok) {
+        let detail = "Could not create the game. Try again.";
+        try {
+          const err = await res.json();
+          if (err.detail) detail = err.detail;
+        } catch {}
+        throw new Error(detail);
+      }
       const data = await res.json();
       window.location.href = `/room/${data.code}`;
     } catch (err) {
-      formError.textContent = "Could not create the game. Try again.";
+      formError.textContent = err.message || "Could not create the game. Try again.";
       formError.hidden = false;
       submitBtn.disabled = false;
       submitBtn.textContent = "Create a game";

@@ -6,6 +6,7 @@ the final roster, same as before."""
 from __future__ import annotations
 
 import asyncio
+import json
 import random
 import secrets
 import string
@@ -15,7 +16,7 @@ from dataclasses import dataclass, field
 from . import db
 from .verdict import generate_verdict
 
-ROUND_SECONDS = 14
+ROUND_SECONDS = 8
 
 TIER_LABEL = {
     "common": "Common",
@@ -215,12 +216,16 @@ class Room:
                 item["price"] = self.current_bid
             else:
                 item["status"] = "unsold"
-            try:
-                db.record_item_result(
-                    self.game_id, item["id"], self.current_index, item["status"], item.get("winner_id"), item.get("price")
-                )
-            except Exception:
-                pass
+            # game_items is a write-only history log keyed to catalog items.
+            # Custom-pool items use synthetic negative ids that no catalog row
+            # backs, so they are skipped rather than tripping the foreign key.
+            if item["id"] > 0:
+                try:
+                    db.record_item_result(
+                        self.game_id, item["id"], self.current_index, item["status"], item.get("winner_id"), item.get("price")
+                    )
+                except Exception:
+                    pass
         await self._advance_to_next_item()
 
     async def _persist_finish(self):
@@ -287,7 +292,24 @@ class RoomManager:
             game = db.get_game_by_code(code)
             if not game:
                 return None
-            items = db.get_items_for_subcategory(game["subcategory_id"])
+
+            if game["subcategory_id"] is not None:
+                items = db.get_items_for_subcategory(game["subcategory_id"])
+                pool_name = game["subcategory_name"]
+                pool_emoji = game["subcategory_emoji"]
+                pool_slug = game["subcategory_slug"]
+            else:
+                # Custom pool: names only, so every item shares a neutral
+                # "custom" tier the UI renders without a rarity badge.
+                names = json.loads(game["custom_items"] or "[]")
+                items = [
+                    {"id": -(i + 1), "name": name, "tier": "custom", "emoji": "🎯", "blurb": ""}
+                    for i, name in enumerate(names)
+                ]
+                pool_name = game["custom_title"] or "Custom pool"
+                pool_emoji = "🎯"
+                pool_slug = None
+
             random.shuffle(items)
             for item in items:
                 item["status"] = "pending"
@@ -296,9 +318,9 @@ class RoomManager:
             room = Room(
                 code=code,
                 game_id=game["id"],
-                subcategory_name=game["subcategory_name"],
-                subcategory_emoji=game["subcategory_emoji"],
-                subcategory_slug=game["subcategory_slug"],
+                subcategory_name=pool_name,
+                subcategory_emoji=pool_emoji,
+                subcategory_slug=pool_slug,
                 budget=game["budget"],
                 slots=game["slots"],
                 max_players=game["max_players"],

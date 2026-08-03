@@ -353,6 +353,47 @@ p {
   margin-bottom: 0.5rem;
 }
 
+/* preset vs custom pool switch */
+.mode-toggle {
+  margin-top: 1.5rem;
+  display: inline-flex;
+  padding: 0.25rem;
+  gap: 0.25rem;
+  border: 1px solid var(--navy-600);
+  border-radius: 999px;
+  background: var(--navy-800);
+}
+
+.mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--cream-400);
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0.5rem 1.1rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.mode-btn:hover {
+  color: var(--cream-100);
+}
+
+.mode-btn.selected {
+  background: var(--gold-500);
+  color: var(--navy-950);
+}
+
+textarea.custom-items {
+  margin-top: 0.75rem;
+  resize: vertical;
+  min-height: 11rem;
+  line-height: 1.7;
+  font-size: 0.95rem;
+}
+
 .search-input {
   flex: 1 1 14rem;
   max-width: 20rem;

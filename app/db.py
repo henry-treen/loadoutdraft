@@ -3,6 +3,9 @@ routes and the room manager need. One file-backed database, opened fresh
 per call (SQLite handles concurrent readers fine for our traffic level;
 writes are short and infrequent)."""
 
+from __future__ import annotations
+
+import json
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -41,10 +44,14 @@ CREATE TABLE IF NOT EXISTS items (
   blurb TEXT NOT NULL
 );
 
+-- subcategory_id is NULL for custom games, which carry their own pool in
+-- custom_items (a JSON array of item names) instead.
 CREATE TABLE IF NOT EXISTS games (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   code TEXT NOT NULL UNIQUE,
-  subcategory_id INTEGER NOT NULL REFERENCES subcategories(id),
+  subcategory_id INTEGER REFERENCES subcategories(id),
+  custom_title TEXT,
+  custom_items TEXT,
   budget INTEGER NOT NULL,
   slots INTEGER NOT NULL,
   max_players INTEGER NOT NULL,
@@ -88,9 +95,56 @@ def get_conn():
         conn.close()
 
 
+def _migrate_games_table(conn):
+    """Bring a pre-custom-pool `games` table up to the current schema.
+
+    Custom games need subcategory_id to be nullable, and SQLite cannot drop a
+    NOT NULL constraint in place, so the table is rebuilt (ids preserved, so
+    game_players/game_items references stay valid). No-ops on a fresh DB.
+    """
+    cols = {row["name"]: row for row in conn.execute("PRAGMA table_info(games)").fetchall()}
+    if not cols:
+        return  # table was just created by SCHEMA with the right shape
+
+    needs_rebuild = cols.get("subcategory_id", {})["notnull"] == 1 if "subcategory_id" in cols else False
+    missing = [c for c in ("custom_title", "custom_items") if c not in cols]
+
+    if not needs_rebuild:
+        for col in missing:
+            conn.execute(f"ALTER TABLE games ADD COLUMN {col} TEXT")
+        return
+
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("""
+        CREATE TABLE games_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          code TEXT NOT NULL UNIQUE,
+          subcategory_id INTEGER REFERENCES subcategories(id),
+          custom_title TEXT,
+          custom_items TEXT,
+          budget INTEGER NOT NULL,
+          slots INTEGER NOT NULL,
+          max_players INTEGER NOT NULL,
+          status TEXT NOT NULL DEFAULT 'lobby' CHECK (status IN ('lobby', 'active', 'finished')),
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          finished_at TEXT
+        )
+    """)
+    conn.execute("""
+        INSERT INTO games_new
+          (id, code, subcategory_id, budget, slots, max_players, status, created_at, finished_at)
+        SELECT id, code, subcategory_id, budget, slots, max_players, status, created_at, finished_at
+        FROM games
+    """)
+    conn.execute("DROP TABLE games")
+    conn.execute("ALTER TABLE games_new RENAME TO games")
+    conn.execute("PRAGMA foreign_keys = ON")
+
+
 def init_db():
     with get_conn() as conn:
         conn.executescript(SCHEMA)
+        _migrate_games_table(conn)
 
         for i, cat in enumerate(CATEGORIES):
             conn.execute(
@@ -165,15 +219,35 @@ def get_catalog():
         return result
 
 
-def create_game(subcategory_id: int, budget: int, slots: int, max_players: int, code: str):
+def create_game(
+    budget: int,
+    slots: int,
+    max_players: int,
+    code: str,
+    subcategory_id: int | None = None,
+    custom_title: str | None = None,
+    custom_items: list[str] | None = None,
+):
+    """Create either a preset game (subcategory_id) or a custom-pool game
+    (custom_title + custom_items). Exactly one of the two is expected."""
     with get_conn() as conn:
-        subcategory = conn.execute("SELECT id FROM subcategories WHERE id = ?", (subcategory_id,)).fetchone()
-        if not subcategory:
-            raise ValueError("Unknown category")
+        if subcategory_id is not None:
+            subcategory = conn.execute("SELECT id FROM subcategories WHERE id = ?", (subcategory_id,)).fetchone()
+            if not subcategory:
+                raise ValueError("Unknown category")
+            conn.execute(
+                """INSERT INTO games (code, subcategory_id, budget, slots, max_players, status)
+                   VALUES (?, ?, ?, ?, ?, 'lobby')""",
+                (code, subcategory_id, budget, slots, max_players),
+            )
+            return
+
+        if not custom_items:
+            raise ValueError("A custom game needs items")
         conn.execute(
-            """INSERT INTO games (code, subcategory_id, budget, slots, max_players, status)
-               VALUES (?, ?, ?, ?, ?, 'lobby')""",
-            (code, subcategory_id, budget, slots, max_players),
+            """INSERT INTO games (code, custom_title, custom_items, budget, slots, max_players, status)
+               VALUES (?, ?, ?, ?, ?, ?, 'lobby')""",
+            (code, custom_title or "Custom pool", json.dumps(custom_items), budget, slots, max_players),
         )
 
 
@@ -181,9 +255,10 @@ def get_game_by_code(code: str):
     with get_conn() as conn:
         row = conn.execute(
             """SELECT g.id, g.code, g.status, g.budget, g.slots, g.max_players,
+                      g.custom_title, g.custom_items,
                       s.id AS subcategory_id, s.name AS subcategory_name, s.emoji AS subcategory_emoji,
                       s.slug AS subcategory_slug
-               FROM games g JOIN subcategories s ON s.id = g.subcategory_id
+               FROM games g LEFT JOIN subcategories s ON s.id = g.subcategory_id
                WHERE g.code = ?""",
             (code,),
         ).fetchone()

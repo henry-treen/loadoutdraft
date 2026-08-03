@@ -153,7 +153,9 @@
   }
 
   function tierBadge(tier) {
+    // Custom-pool items have no rarity, so they render without a badge.
     const color = TIER_COLOR[tier];
+    if (!color) return "";
     return `<span class="tier-badge" style="color:${color};border-color:${color};background:color-mix(in oklab, ${color} 14%, transparent);">
       <span class="tier-dot" style="background:${color};"></span>${TIER_LABEL[tier]}
     </span>`;

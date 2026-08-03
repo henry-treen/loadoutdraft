@@ -5,8 +5,14 @@
 
 <div class="container-narrow" style="padding-bottom: 6rem;">
   <h1 style="margin-top: 2.5rem;">Create a game</h1>
-  <p class="muted" style="margin-top: 0.5rem;">Pick an arena, set the rules, get a code to share.</p>
+  <p class="muted" style="margin-top: 0.5rem;">Pick an arena or build your own, set the rules, get a code to share.</p>
 
+  <div class="mode-toggle">
+    <button type="button" class="mode-btn selected" data-mode="preset">Preset arena</button>
+    <button type="button" class="mode-btn" data-mode="custom">Build your own</button>
+  </div>
+
+  <div id="preset-mode">
   <div class="wizard-step">
     <div class="step-head">
       <p class="eyebrow">1. Category</p>
@@ -45,6 +51,38 @@
       {% endfor %}
     </div>
     <p id="no-results" class="muted" style="font-size: 0.875rem;" hidden>No arenas match that search.</p>
+  </div>
+  </div>
+
+  <div id="custom-mode" hidden>
+    <div class="wizard-step">
+      <p class="eyebrow">1. Name it</p>
+      <input
+        id="custom-title"
+        class="text-input"
+        style="margin-top: 0.75rem;"
+        maxlength="40"
+        placeholder="Best road trip snacks"
+        autocomplete="off"
+      />
+    </div>
+
+    <div class="wizard-step">
+      <div class="step-head">
+        <p class="eyebrow">2. Items, one per line</p>
+        <span id="custom-count" class="mono muted" style="font-size: 0.75rem;">0 items</span>
+      </div>
+      <textarea
+        id="custom-items"
+        class="text-input custom-items"
+        rows="10"
+        placeholder="Beef jerky&#10;Sour gummy worms&#10;Gas station coffee&#10;Sunflower seeds&#10;..."
+        autocomplete="off"
+      ></textarea>
+      <p class="muted" style="font-size: 0.8rem; margin-top: 0.6rem;">
+        Add at least 4. Blank lines and duplicates are ignored. Items are revealed in random order.
+      </p>
+    </div>
   </div>
 
   <div class="wizard-step" id="step-rules" hidden>

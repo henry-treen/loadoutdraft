@@ -1,5 +1,8 @@
+from __future__ import annotations
+
 import logging
 import os
+from typing import List, Optional
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -61,19 +64,67 @@ def api_catalog():
     return db.get_catalog()
 
 
+MIN_CUSTOM_ITEMS = 4
+MAX_CUSTOM_ITEMS = 60
+MAX_ITEM_NAME_LEN = 60
+
+
 class CreateGameBody(BaseModel):
-    subcategoryId: int
     budget: int = Field(ge=5, le=999)
     slots: int = Field(ge=1, le=10)
     maxPlayers: int = Field(ge=2, le=4)
+    # Preset game: subcategoryId. Custom game: customItems (+ optional title).
+    # Pydantic resolves these annotations at runtime, so they use typing
+    # constructs rather than 3.10+ `X | None` syntax.
+    subcategoryId: Optional[int] = None
+    customTitle: Optional[str] = Field(default=None, max_length=40)
+    customItems: Optional[List[str]] = None
+
+
+def clean_custom_items(raw: List[str]) -> List[str]:
+    """Trim, drop blanks, cap length, and de-duplicate case-insensitively
+    while preserving the order the host typed."""
+    seen = set()
+    cleaned = []
+    for entry in raw:
+        name = " ".join(str(entry).split())[:MAX_ITEM_NAME_LEN]
+        if not name:
+            continue
+        key = name.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(name)
+    return cleaned
 
 
 @app.post("/api/games")
 def api_create_game(body: CreateGameBody):
+    custom_items = None
+    if body.subcategoryId is None:
+        if not body.customItems:
+            raise HTTPException(status_code=400, detail="Pick an arena or add your own items.")
+        custom_items = clean_custom_items(body.customItems)
+        if len(custom_items) < MIN_CUSTOM_ITEMS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Add at least {MIN_CUSTOM_ITEMS} items (blank and duplicate lines are ignored).",
+            )
+        if len(custom_items) > MAX_CUSTOM_ITEMS:
+            raise HTTPException(status_code=400, detail=f"That's over the {MAX_CUSTOM_ITEMS} item limit.")
+
     for _ in range(6):
         code = generate_code()
         try:
-            db.create_game(body.subcategoryId, body.budget, body.slots, body.maxPlayers, code)
+            db.create_game(
+                budget=body.budget,
+                slots=body.slots,
+                max_players=body.maxPlayers,
+                code=code,
+                subcategory_id=body.subcategoryId,
+                custom_title=body.customTitle,
+                custom_items=custom_items,
+            )
             return {"code": code}
         except Exception as exc:  # unique collision or bad subcategory
             if "UNIQUE" in str(exc):
