@@ -90,6 +90,23 @@
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
   }
 
+  const RECENT_NAMES_KEY = "loadoutdraft:recentNames";
+
+  function getRecentNames() {
+    try {
+      const raw = window.localStorage.getItem(RECENT_NAMES_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveRecentName(name) {
+    const names = getRecentNames().filter((n) => n.toLowerCase() !== name.toLowerCase());
+    names.unshift(name);
+    window.localStorage.setItem(RECENT_NAMES_KEY, JSON.stringify(names.slice(0, 6)));
+  }
+
   function init() {
     const token = window.localStorage.getItem(TOKEN_KEY);
     if (token) {
@@ -100,11 +117,29 @@
     const form = document.getElementById("name-form");
     const input = document.getElementById("name-input");
     const submit = document.getElementById("name-submit");
+    const recentBox = document.getElementById("recent-names");
+
+    const recentNames = getRecentNames();
+    if (recentNames.length) {
+      recentBox.hidden = false;
+      recentBox.innerHTML = recentNames
+        .map((n) => `<button type="button" class="recent-chip">${escapeHtml(n)}</button>`)
+        .join("");
+      recentBox.querySelectorAll(".recent-chip").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          input.value = chip.textContent;
+          submit.disabled = false;
+          input.focus();
+        });
+      });
+    }
+
     input.addEventListener("input", () => (submit.disabled = !input.value.trim()));
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const name = input.value.trim().slice(0, 24);
       if (!name) return;
+      saveRecentName(name);
       showView(loadingView);
       connect(name);
     });
@@ -265,11 +300,20 @@
 
   function renderResults() {
     clearInterval(countdownInterval);
+    const verdict = room.verdict;
     const sorted = [...room.players].sort((a, b) => b.wonItems.length - a.wonItems.length);
+
+    const verdictHtml = verdict
+      ? `<div class="card verdict-card">
+           <p class="eyebrow">AI analysis</p>
+           <p class="verdict-headline">${escapeHtml(verdict.headline)}</p>
+         </div>`
+      : "";
 
     const cardsHtml = sorted
       .map((p) => {
         const spent = room.budget - p.budgetRemaining;
+        const isWinner = verdict && verdict.winnerId === p.id;
         const itemsHtml = p.wonItems.length
           ? p.wonItems
               .map(
@@ -278,12 +322,14 @@
               )
               .join("")
           : `<p class="muted" style="margin-top: 0.6rem; font-size: 0.9rem;">Walked away empty-handed.</p>`;
+        const line = verdict && verdict.lines[p.id];
         return `<div class="card ${p.id === yourPlayerId ? "you" : ""}" style="${p.id === yourPlayerId ? "border-color: var(--gold-500);" : ""}">
           <div class="result-card-head">
-            <h3>${escapeHtml(p.name)}${p.id === yourPlayerId ? " (you)" : ""}</h3>
+            <h3>${isWinner ? "\u{1F3C6} " : ""}${escapeHtml(p.name)}${p.id === yourPlayerId ? " (you)" : ""}</h3>
             <span class="mono muted" style="font-size: 0.85rem;">$${spent} spent</span>
           </div>
           ${itemsHtml}
+          ${line ? `<p class="verdict-line">${escapeHtml(line)}</p>` : ""}
         </div>`;
       })
       .join("");
@@ -292,6 +338,7 @@
       <p class="eyebrow">${room.subcategoryEmoji} ${escapeHtml(room.subcategoryName)}</p>
       <h1 style="margin-top: 0.5rem;">Final loadouts</h1>
       <p class="muted" style="margin-top: 0.5rem;">The draft is over. Here is what everyone walked away with.</p>
+      ${verdictHtml}
       <div class="results-grid">${cardsHtml}</div>
     `;
   }

@@ -11,6 +11,8 @@ CATEGORIES = [
     {"slug": "entertainment", "name": "Entertainment", "emoji": "\U0001F3AC"},
 ]
 
+COMMONS = "https://commons.wikimedia.org/wiki/Special:FilePath"
+
 SUBCATEGORIES = [
     {
         "category_slug": "video-games",
@@ -18,6 +20,7 @@ SUBCATEGORIES = [
         "name": "Fortnite",
         "description": "Draft a five-slot weapon loadout, bidding on drops as they fall.",
         "emoji": "\U0001F52B",
+        "image_url": f"{COMMONS}/Xbox_controller.jpg?width=800",
     },
     {
         "category_slug": "food",
@@ -25,6 +28,7 @@ SUBCATEGORIES = [
         "name": "Meats",
         "description": "Build the ultimate cookout spread, one cut at a time.",
         "emoji": "\U0001F969",
+        "image_url": f"{COMMONS}/Barbecue.jpg?width=800",
     },
     {
         "category_slug": "sports",
@@ -32,6 +36,7 @@ SUBCATEGORIES = [
         "name": "Baseball",
         "description": "Draft a roster of ballplayers for bragging rights.",
         "emoji": "⚾",
+        "image_url": f"{COMMONS}/Baseball.jpg?width=800",
     },
     {
         "category_slug": "entertainment",
@@ -39,6 +44,7 @@ SUBCATEGORIES = [
         "name": "Movies",
         "description": "Draft a watchlist worthy of movie night.",
         "emoji": "\U0001F3AC",
+        "image_url": f"{COMMONS}/Clapperboard.jpg?width=800",
     },
 ]
 

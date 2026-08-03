@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS subcategories (
   name TEXT NOT NULL,
   description TEXT NOT NULL,
   emoji TEXT NOT NULL,
+  image_url TEXT,
   position INTEGER NOT NULL DEFAULT 0,
   UNIQUE(category_id, slug)
 );
@@ -103,9 +104,9 @@ def init_db():
             ).fetchone()["id"]
             conn.execute(
                 """INSERT OR IGNORE INTO subcategories
-                   (category_id, slug, name, description, emoji, position)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
-                (category_id, sub["slug"], sub["name"], sub["description"], sub["emoji"], i),
+                   (category_id, slug, name, description, emoji, image_url, position)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (category_id, sub["slug"], sub["name"], sub["description"], sub["emoji"], sub.get("image_url"), i),
             )
 
         for sub_slug, items in ITEMS.items():
@@ -128,7 +129,7 @@ def get_catalog():
     with get_conn() as conn:
         categories = conn.execute("SELECT id, slug, name, emoji FROM categories ORDER BY position").fetchall()
         subcategories = conn.execute(
-            """SELECT s.id, s.category_id, s.slug, s.name, s.description, s.emoji,
+            """SELECT s.id, s.category_id, s.slug, s.name, s.description, s.emoji, s.image_url,
                       (SELECT COUNT(*) FROM items i WHERE i.subcategory_id = s.id) AS item_count
                FROM subcategories s ORDER BY s.category_id, s.position"""
         ).fetchall()
@@ -142,6 +143,7 @@ def get_catalog():
                     "name": s["name"],
                     "description": s["description"],
                     "emoji": s["emoji"],
+                    "imageUrl": s["image_url"],
                     "itemCount": s["item_count"],
                 }
                 for s in subcategories
@@ -167,7 +169,8 @@ def get_game_by_code(code: str):
     with get_conn() as conn:
         row = conn.execute(
             """SELECT g.id, g.code, g.status, g.budget, g.slots, g.max_players,
-                      s.id AS subcategory_id, s.name AS subcategory_name, s.emoji AS subcategory_emoji
+                      s.id AS subcategory_id, s.name AS subcategory_name, s.emoji AS subcategory_emoji,
+                      s.slug AS subcategory_slug
                FROM games g JOIN subcategories s ON s.id = g.subcategory_id
                WHERE g.code = ?""",
             (code,),

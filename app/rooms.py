@@ -13,10 +13,9 @@ import time
 from dataclasses import dataclass, field
 
 from . import db
+from .verdict import generate_verdict
 
 ROUND_SECONDS = 14
-ANTI_SNIPE_WINDOW = 4
-ANTI_SNIPE_EXTEND = 4
 
 TIER_LABEL = {
     "common": "Common",
@@ -57,11 +56,14 @@ class Player:
 
 
 class Room:
-    def __init__(self, code, game_id, subcategory_name, subcategory_emoji, budget, slots, max_players, items):
+    def __init__(
+        self, code, game_id, subcategory_name, subcategory_emoji, subcategory_slug, budget, slots, max_players, items
+    ):
         self.code = code
         self.game_id = game_id
         self.subcategory_name = subcategory_name
         self.subcategory_emoji = subcategory_emoji
+        self.subcategory_slug = subcategory_slug
         self.budget = budget
         self.slots = slots
         self.max_players = max_players
@@ -111,11 +113,12 @@ class Room:
                     "emoji": item["emoji"],
                     "blurb": item["blurb"],
                 }
-        return {
+        state = {
             "code": self.code,
             "status": self.status,
             "subcategoryName": self.subcategory_name,
             "subcategoryEmoji": self.subcategory_emoji,
+            "subcategorySlug": self.subcategory_slug,
             "budget": self.budget,
             "slots": self.slots,
             "maxPlayers": self.max_players,
@@ -126,7 +129,14 @@ class Room:
             "roundEndsAt": int(self.round_ends_at * 1000) if self.round_ends_at else None,
             "itemsTotal": len(self.items),
             "itemsResolved": sum(1 for i in self.items if i["status"] != "pending"),
+            "verdict": None,
         }
+        if self.status == "finished":
+            try:
+                state["verdict"] = generate_verdict(state)
+            except Exception:
+                state["verdict"] = None
+        return state
 
     async def broadcast(self):
         payload = {"type": "state", "room": self.public_state()}
@@ -256,10 +266,10 @@ class Room:
         self.current_bid = amount
         self.current_bidder_id = player.id
 
-        remaining = self.round_ends_at - time.time()
-        if remaining < ANTI_SNIPE_WINDOW:
-            self.round_ends_at = time.time() + ANTI_SNIPE_EXTEND
-            self._schedule_round_timer(ANTI_SNIPE_EXTEND)
+        # Every bid resets the full countdown, so a round only ends once
+        # bidding actually goes quiet for ROUND_SECONDS.
+        self.round_ends_at = time.time() + ROUND_SECONDS
+        self._schedule_round_timer(ROUND_SECONDS)
 
 
 class RoomManager:
@@ -288,6 +298,7 @@ class RoomManager:
                 game_id=game["id"],
                 subcategory_name=game["subcategory_name"],
                 subcategory_emoji=game["subcategory_emoji"],
+                subcategory_slug=game["subcategory_slug"],
                 budget=game["budget"],
                 slots=game["slots"],
                 max_players=game["max_players"],

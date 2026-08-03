@@ -93,7 +93,13 @@
     {% for category in categories %}
     {% for sub in category.subcategories %}
     <div class="tile">
+      {% if sub.imageUrl %}
+      <div class="tile-image" style="background-image: url('{{ sub.imageUrl }}');">
+        <span class="tile-emoji-badge">{{ sub.emoji }}</span>
+      </div>
+      {% else %}
       <span class="tile-emoji">{{ sub.emoji }}</span>
+      {% endif %}
       <p class="tile-title">{{ sub.name }}</p>
       <p class="tile-desc">{{ sub.description }}</p>
       <p class="tile-count">{{ sub.itemCount }} items in the pool</p>
