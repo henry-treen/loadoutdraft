@@ -204,7 +204,9 @@
     const bidder = room.players.find((p) => p.id === room.currentBidderId) || null;
     const item = room.currentItem;
     const minBid = room.currentBid + 1;
-    const canBid = !!you && you.slotsRemaining > 0 && you.budgetRemaining >= minBid;
+    const youAreLeading = !!you && room.currentBidderId === yourPlayerId;
+    // You cannot outbid yourself, so the controls go away while you lead.
+    const canBid = !!you && !youAreLeading && you.slotsRemaining > 0 && you.budgetRemaining >= minBid;
 
     if (lastMinBid !== minBid) {
       bidAmount = minBid;
@@ -220,20 +222,36 @@
            ${tierBadge(item.tier)}
            <p class="item-blurb">${escapeHtml(item.blurb)}</p>
            <div class="bid-panel">
-             <p class="bid-amount">$${room.currentBid}</p>
-             <p class="bid-status">${bidder ? `${escapeHtml(bidder.name)} is winning` : "No bids yet"}</p>
+             <p class="bid-amount ${youAreLeading ? "yours" : ""}">$${room.currentBid}</p>
+             <p class="bid-status ${youAreLeading ? "leading" : ""}">
+               ${
+                 youAreLeading
+                   ? `You are leading at $${room.currentBid}`
+                   : bidder
+                     ? `${escapeHtml(bidder.name)} is leading`
+                     : "No bids yet"
+               }
+             </p>
            </div>
          </div>`
       : `<div class="item-card"><p class="muted">Waiting for the next item...</p></div>`;
 
-    const bidControlHtml = you
-      ? `<div class="bid-control">
+    let bidControlHtml;
+    if (!you) {
+      bidControlHtml = `<p class="muted" style="margin-top: 1.5rem; text-align: center;">You are watching this round.</p>`;
+    } else if (youAreLeading) {
+      bidControlHtml = `<div class="bid-control leading-state">
+           <span class="leading-check">✓</span>
+           <span>Top bid is yours. Wait for someone to outbid you.</span>
+         </div>`;
+    } else {
+      bidControlHtml = `<div class="bid-control">
            <button class="step" id="bid-dec" ${!canBid || bidAmount <= minBid ? "disabled" : ""} aria-label="Lower bid">-</button>
            <span class="bid-value">$${bidAmount}</span>
            <button class="step" id="bid-inc" ${!canBid || bidAmount >= maxAllowed ? "disabled" : ""} aria-label="Raise bid">+</button>
            <button class="btn btn-primary" id="bid-submit" ${!canBid ? "disabled" : ""} style="margin-left: 0.5rem;">Place bid</button>
-         </div>`
-      : `<p class="muted" style="margin-top: 1.5rem; text-align: center;">You are watching this round.</p>`;
+         </div>`;
+    }
 
     const sidebarHtml = room.players
       .map((p) => {
@@ -243,8 +261,13 @@
             (w) => `<li><span>${w.emoji} ${escapeHtml(w.name)}</span><span class="mono">$${w.price}</span></li>`,
           )
           .join("");
-        return `<div class="player-card ${p.id === yourPlayerId ? "you" : ""}">
-          <div class="player-card-head"><span>${escapeHtml(p.name)}${p.id === yourPlayerId ? " (you)" : ""}</span><span class="mono" style="color: var(--gold-500);">$${p.budgetRemaining}</span></div>
+        const isLeader = p.id === room.currentBidderId;
+        return `<div class="player-card ${p.id === yourPlayerId ? "you" : ""} ${isLeader ? "leading" : ""}">
+          <div class="player-card-head">
+            <span>${escapeHtml(p.name)}${p.id === yourPlayerId ? " (you)" : ""}</span>
+            <span class="mono" style="color: var(--gold-500);">$${p.budgetRemaining}</span>
+          </div>
+          ${isLeader ? `<p class="leading-tag">Leading at $${room.currentBid}</p>` : ""}
           <div class="budget-bar"><div class="budget-bar-fill" style="width:${pct}%;"></div></div>
           ${wonHtml ? `<ul class="won-list">${wonHtml}</ul>` : ""}
         </div>`;

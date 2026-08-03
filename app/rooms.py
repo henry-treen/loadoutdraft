@@ -272,6 +272,11 @@ class Room:
         if not isinstance(amount, int) or amount <= 0:
             await self.send_to(ws, {"type": "error", "message": "Enter a whole-dollar bid."})
             return
+        # No bidding against yourself — the UI hides the controls while you
+        # lead, and this enforces it for anything talking to the socket directly.
+        if self.current_bidder_id == player.id:
+            await self.send_to(ws, {"type": "error", "message": "You already have the top bid."})
+            return
         if player.slots_remaining <= 0:
             await self.send_to(ws, {"type": "error", "message": "You are out of loadout slots."})
             return
