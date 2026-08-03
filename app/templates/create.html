@@ -112,7 +112,18 @@
           <button type="button" data-dir="1" aria-label="More slots">+</button>
         </div>
       </div>
+      <div class="number-field">
+        <label>Seconds per item</label>
+        <div class="stepper" data-field="roundSeconds" data-min="5" data-max="30" data-value="8">
+          <button type="button" data-dir="-1" aria-label="Shorter rounds">-</button>
+          <span>8</span>
+          <button type="button" data-dir="1" aria-label="Longer rounds">+</button>
+        </div>
+      </div>
     </div>
+    <p class="muted" style="font-size: 0.8rem; margin-top: 1rem;">
+      The clock restarts on every bid, so a round only ends once bidding goes quiet.
+    </p>
   </div>
 
   <p id="form-error" class="banner error" hidden></p>

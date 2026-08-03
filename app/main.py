@@ -11,7 +11,13 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from . import db
-from .rooms import manager, generate_code
+from .rooms import (
+    DEFAULT_ROUND_SECONDS,
+    MAX_ROUND_SECONDS,
+    MIN_ROUND_SECONDS,
+    generate_code,
+    manager,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("loadoutdraft")
@@ -73,6 +79,7 @@ class CreateGameBody(BaseModel):
     budget: int = Field(ge=5, le=999)
     slots: int = Field(ge=1, le=10)
     maxPlayers: int = Field(ge=2, le=4)
+    roundSeconds: int = Field(default=DEFAULT_ROUND_SECONDS, ge=MIN_ROUND_SECONDS, le=MAX_ROUND_SECONDS)
     # Preset game: subcategoryId. Custom game: customItems (+ optional title).
     # Pydantic resolves these annotations at runtime, so they use typing
     # constructs rather than 3.10+ `X | None` syntax.
@@ -121,6 +128,7 @@ def api_create_game(body: CreateGameBody):
                 slots=body.slots,
                 max_players=body.maxPlayers,
                 code=code,
+                round_seconds=body.roundSeconds,
                 subcategory_id=body.subcategoryId,
                 custom_title=body.customTitle,
                 custom_items=custom_items,

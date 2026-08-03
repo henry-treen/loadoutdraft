@@ -187,7 +187,8 @@
       <p class="eyebrow">${room.subcategoryEmoji} ${escapeHtml(room.subcategoryName)}</p>
       <h1 style="margin-top: 0.5rem;">Waiting for players</h1>
       <p class="muted" style="margin-top: 0.5rem;">
-        Budget $${room.budget} per player, ${room.slots} loadout slots, up to ${room.maxPlayers} players.
+        Budget $${room.budget} per player, ${room.slots} loadout slots, up to ${room.maxPlayers} players,
+        ${room.roundSeconds}s per item.
         Share the room code above to invite friends.
       </p>
       <div class="player-list">${playersHtml}</div>

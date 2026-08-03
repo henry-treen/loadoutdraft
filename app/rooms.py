@@ -16,7 +16,9 @@ from dataclasses import dataclass, field
 from . import db
 from .verdict import generate_verdict
 
-ROUND_SECONDS = 8
+DEFAULT_ROUND_SECONDS = 8
+MIN_ROUND_SECONDS = 5
+MAX_ROUND_SECONDS = 30
 
 TIER_LABEL = {
     "common": "Common",
@@ -58,7 +60,17 @@ class Player:
 
 class Room:
     def __init__(
-        self, code, game_id, subcategory_name, subcategory_emoji, subcategory_slug, budget, slots, max_players, items
+        self,
+        code,
+        game_id,
+        subcategory_name,
+        subcategory_emoji,
+        subcategory_slug,
+        budget,
+        slots,
+        max_players,
+        items,
+        round_seconds=DEFAULT_ROUND_SECONDS,
     ):
         self.code = code
         self.game_id = game_id
@@ -68,6 +80,7 @@ class Room:
         self.budget = budget
         self.slots = slots
         self.max_players = max_players
+        self.round_seconds = max(MIN_ROUND_SECONDS, min(MAX_ROUND_SECONDS, int(round_seconds or DEFAULT_ROUND_SECONDS)))
         self.status = "lobby"  # lobby | active | finished
         self.players: dict[str, Player] = {}
         self.items = items  # list of dicts: id, name, tier, emoji, blurb, status, winner_id, price
@@ -123,6 +136,7 @@ class Room:
             "budget": self.budget,
             "slots": self.slots,
             "maxPlayers": self.max_players,
+            "roundSeconds": self.round_seconds,
             "players": [p.public() for p in self.players.values()],
             "currentItem": current,
             "currentBid": self.current_bid,
@@ -180,8 +194,8 @@ class Room:
         self.current_index = next_index
         self.current_bid = 0
         self.current_bidder_id = None
-        self.round_ends_at = time.time() + ROUND_SECONDS
-        self._schedule_round_timer(ROUND_SECONDS)
+        self.round_ends_at = time.time() + self.round_seconds
+        self._schedule_round_timer(self.round_seconds)
 
     def _cancel_round_task(self):
         if self.round_task and not self.round_task.done():
@@ -272,9 +286,9 @@ class Room:
         self.current_bidder_id = player.id
 
         # Every bid resets the full countdown, so a round only ends once
-        # bidding actually goes quiet for ROUND_SECONDS.
-        self.round_ends_at = time.time() + ROUND_SECONDS
-        self._schedule_round_timer(ROUND_SECONDS)
+        # bidding actually goes quiet for the room's round length.
+        self.round_ends_at = time.time() + self.round_seconds
+        self._schedule_round_timer(self.round_seconds)
 
 
 class RoomManager:
@@ -325,6 +339,7 @@ class RoomManager:
                 slots=game["slots"],
                 max_players=game["max_players"],
                 items=items,
+                round_seconds=game["round_seconds"],
             )
             self.rooms[code] = room
             return room

@@ -149,10 +149,12 @@
   customItems.addEventListener("input", refreshCustomState);
 
   submitBtn.addEventListener("click", async () => {
+    const stepperValue = (field) => Number(document.querySelector(`.stepper[data-field="${field}"]`).dataset.value);
     const body = {
-      budget: Number(document.querySelector('.stepper[data-field="budget"]').dataset.value),
-      slots: Number(document.querySelector('.stepper[data-field="slots"]').dataset.value),
-      maxPlayers: Number(document.querySelector('.stepper[data-field="maxPlayers"]').dataset.value),
+      budget: stepperValue("budget"),
+      slots: stepperValue("slots"),
+      maxPlayers: stepperValue("maxPlayers"),
+      roundSeconds: stepperValue("roundSeconds"),
     };
 
     if (mode === "custom") {

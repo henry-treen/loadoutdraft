@@ -528,9 +528,15 @@ textarea.custom-items {
   gap: 1.25rem;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 560px) {
   .number-fields {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 860px) {
+  .number-fields {
+    grid-template-columns: repeat(4, 1fr);
   }
 }
 
