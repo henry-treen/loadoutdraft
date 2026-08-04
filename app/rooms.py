@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import random
 import secrets
 import string
@@ -16,9 +17,20 @@ from dataclasses import dataclass, field
 from . import db
 from .verdict import generate_verdict
 
+logger = logging.getLogger("loadoutdraft.rooms")
+
 DEFAULT_ROUND_SECONDS = 8
 MIN_ROUND_SECONDS = 5
 MAX_ROUND_SECONDS = 30
+
+# Rooms live in memory for the life of the process, so idle ones must be
+# evicted or the dict grows without bound. A room is only ever evicted when
+# nobody is connected to it.
+FINISHED_ROOM_TTL = 10 * 60  # results stay reachable this long after the game ends
+IDLE_ROOM_TTL = 45 * 60  # abandoned lobbies / stalled games
+SWEEP_INTERVAL = 120
+# Backstop against memory exhaustion if something goes very wrong.
+MAX_LIVE_ROOMS = 5000
 
 TIER_LABEL = {
     "common": "Common",
@@ -91,6 +103,22 @@ class Room:
         self.sockets: dict[object, str | None] = {}  # ws -> player_id (None = spectator)
         self.lock = asyncio.Lock()
         self.round_task: asyncio.Task | None = None
+        self.last_activity = time.time()
+
+    def touch(self):
+        """Mark the room as recently used so the sweeper leaves it alone."""
+        self.last_activity = time.time()
+
+    def is_evictable(self, now: float) -> bool:
+        """Only ever true when nobody is connected."""
+        if self.sockets:
+            return False
+        ttl = FINISHED_ROOM_TTL if self.status == "finished" else IDLE_ROOM_TTL
+        return (now - self.last_activity) > ttl
+
+    def shutdown(self):
+        """Stop the round timer so an evicted room leaves nothing running."""
+        self._cancel_round_task()
 
     # ---- player membership -------------------------------------------------
 
@@ -154,6 +182,7 @@ class Room:
         return state
 
     async def broadcast(self):
+        self.touch()
         payload = {"type": "state", "room": self.public_state()}
         dead = []
         for ws in list(self.sockets.keys()):
@@ -235,16 +264,25 @@ class Room:
             # backs, so they are skipped rather than tripping the foreign key.
             if item["id"] > 0:
                 try:
-                    db.record_item_result(
-                        self.game_id, item["id"], self.current_index, item["status"], item.get("winner_id"), item.get("price")
+                    # sqlite3 is a blocking driver; run it off the event loop so
+                    # one game's write cannot stall every other game's timers.
+                    await asyncio.to_thread(
+                        db.record_item_result,
+                        self.game_id,
+                        item["id"],
+                        self.current_index,
+                        item["status"],
+                        item.get("winner_id"),
+                        item.get("price"),
                     )
                 except Exception:
-                    pass
+                    logger.exception("record_item_result failed")
         await self._advance_to_next_item()
 
     async def _persist_finish(self):
         try:
-            db.finish_game(
+            await asyncio.to_thread(
+                db.finish_game,
                 self.game_id,
                 [
                     {
@@ -258,7 +296,7 @@ class Room:
                 ],
             )
         except Exception:
-            pass
+            logger.exception("finish_game failed")
 
     async def place_bid(self, ws, player: Player, amount):
         if self.status != "active":
@@ -300,20 +338,61 @@ class RoomManager:
     def __init__(self):
         self.rooms: dict[str, Room] = {}
         self.lock = asyncio.Lock()
+        self._sweeper: asyncio.Task | None = None
+
+    def sweep(self) -> int:
+        """Evict rooms nobody is connected to that have gone idle.
+
+        A room that is later revisited simply reloads from the database, so
+        eviction costs a rejoining player nothing but a fresh shuffle.
+        """
+        now = time.time()
+        stale = [code for code, room in self.rooms.items() if room.is_evictable(now)]
+        for code in stale:
+            room = self.rooms.pop(code, None)
+            if room:
+                room.shutdown()
+        if stale:
+            logger.info("swept %d idle room(s); %d remain", len(stale), len(self.rooms))
+        return len(stale)
+
+    async def run_sweeper(self):
+        """Background loop started at app startup."""
+        while True:
+            try:
+                await asyncio.sleep(SWEEP_INTERVAL)
+                self.sweep()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("room sweeper iteration failed")
+
+    def start_sweeper(self):
+        if self._sweeper is None or self._sweeper.done():
+            self._sweeper = asyncio.create_task(self.run_sweeper())
 
     async def get_or_load(self, code: str) -> Room | None:
         code = code.upper()
         if code in self.rooms:
+            self.rooms[code].touch()
             return self.rooms[code]
         async with self.lock:
             if code in self.rooms:
                 return self.rooms[code]
-            game = db.get_game_by_code(code)
+
+            if len(self.rooms) >= MAX_LIVE_ROOMS:
+                # Try to make space before refusing; only idle rooms go.
+                self.sweep()
+                if len(self.rooms) >= MAX_LIVE_ROOMS:
+                    logger.warning("room capacity reached (%d); refusing %s", len(self.rooms), code)
+                    return None
+
+            game = await asyncio.to_thread(db.get_game_by_code, code)
             if not game:
                 return None
 
             if game["subcategory_id"] is not None:
-                items = db.get_items_for_subcategory(game["subcategory_id"])
+                items = await asyncio.to_thread(db.get_items_for_subcategory, game["subcategory_id"])
                 pool_name = game["subcategory_name"]
                 pool_emoji = game["subcategory_emoji"]
                 pool_slug = game["subcategory_slug"]

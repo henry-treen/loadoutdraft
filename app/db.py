@@ -86,9 +86,15 @@ CREATE TABLE IF NOT EXISTS game_items (
 
 @contextmanager
 def get_conn():
-    conn = sqlite3.connect(DB_PATH)
+    # timeout: wait rather than raising "database is locked" when another
+    # connection holds the write lock.
+    conn = sqlite3.connect(DB_PATH, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # WAL lets readers proceed during a write, which matters once several
+    # games are resolving items at the same time.
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 10000")
     try:
         yield conn
         conn.commit()

@@ -189,14 +189,68 @@
       <p class="muted" style="margin-top: 0.5rem;">
         Budget $${room.budget} per player, ${room.slots} loadout slots, up to ${room.maxPlayers} players,
         ${room.roundSeconds}s per item.
-        Share the room code above to invite friends.
       </p>
+      <div class="invite-row">
+        <button type="button" id="copy-link" class="btn btn-outline">Copy invite link</button>
+        <span class="muted" style="font-size: 0.85rem;">or share the code <strong class="mono">${room.code}</strong></span>
+      </div>
+      <input id="copy-fallback" class="text-input copy-fallback" readonly hidden />
       <div class="player-list">${playersHtml}</div>
       ${startHtml}
     `;
 
     const startBtn = document.getElementById("start-btn");
     if (startBtn) startBtn.addEventListener("click", () => send({ type: "start_game" }));
+
+    const copyBtn = document.getElementById("copy-link");
+    const copyFallback = document.getElementById("copy-fallback");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", async () => {
+        const url = `${window.location.origin}/room/${room.code}`;
+
+        const succeeded = () => {
+          copyFallback.hidden = true;
+          copyBtn.textContent = "Link copied";
+          copyBtn.classList.add("copied");
+          setTimeout(() => {
+            copyBtn.textContent = "Copy invite link";
+            copyBtn.classList.remove("copied");
+          }, 1800);
+        };
+
+        // Clipboard access can be unavailable (insecure context) or refused
+        // (permission/policy). Either way the user still needs the link, so
+        // reveal it pre-selected rather than leaving them stuck.
+        const revealForManualCopy = () => {
+          copyFallback.value = url;
+          copyFallback.hidden = false;
+          copyFallback.focus();
+          copyFallback.select();
+          copyBtn.textContent = "Copy the link above";
+        };
+
+        try {
+          if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(url);
+            succeeded();
+            return;
+          }
+          const tmp = document.createElement("textarea");
+          tmp.value = url;
+          tmp.setAttribute("readonly", "");
+          tmp.style.position = "fixed";
+          tmp.style.opacity = "0";
+          document.body.appendChild(tmp);
+          tmp.select();
+          const ok = document.execCommand("copy");
+          document.body.removeChild(tmp);
+          if (ok) succeeded();
+          else revealForManualCopy();
+        } catch {
+          revealForManualCopy();
+        }
+      });
+    }
   }
 
   function renderActive() {

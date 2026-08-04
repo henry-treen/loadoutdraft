@@ -11,6 +11,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
 from . import db
+from .ratelimit import RateLimiter, client_ip
 from .rooms import (
     DEFAULT_ROUND_SECONDS,
     MAX_ROUND_SECONDS,
@@ -18,6 +19,13 @@ from .rooms import (
     generate_code,
     manager,
 )
+
+# Generous for real play (a host makes a handful of games an evening), tight
+# enough that a script cannot fill the database or memory.
+create_game_limiter = RateLimiter(limit=12, window_seconds=60)
+create_game_hourly = RateLimiter(limit=80, window_seconds=3600)
+# Connection attempts, to blunt socket-churn abuse.
+socket_limiter = RateLimiter(limit=60, window_seconds=60)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("loadoutdraft")
@@ -30,8 +38,10 @@ app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), na
 
 
 @app.on_event("startup")
-def on_startup():
+async def on_startup():
     db.init_db()
+    # Evicts idle rooms so memory does not grow for the life of the process.
+    manager.start_sweeper()
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -106,7 +116,16 @@ def clean_custom_items(raw: List[str]) -> List[str]:
 
 
 @app.post("/api/games")
-def api_create_game(body: CreateGameBody):
+def api_create_game(body: CreateGameBody, request: Request):
+    ip = client_ip(request)
+    for limiter in (create_game_limiter, create_game_hourly):
+        if not limiter.allow(ip):
+            raise HTTPException(
+                status_code=429,
+                detail="Slow down a moment before creating another game.",
+                headers={"Retry-After": str(limiter.retry_after(ip))},
+            )
+
     custom_items = None
     if body.subcategoryId is None:
         if not body.customItems:
@@ -146,6 +165,10 @@ async def ws_room(websocket: WebSocket, code: str):
     code = code.upper()
     name = websocket.query_params.get("name")
     token = websocket.query_params.get("token")
+
+    if not socket_limiter.allow(client_ip(websocket)):
+        await websocket.close(code=4429)
+        return
 
     room = await manager.get_or_load(code)
     if not room:
@@ -188,6 +211,12 @@ async def ws_room(websocket: WebSocket, code: str):
                 await room.broadcast()
     except WebSocketDisconnect:
         pass
+    except RuntimeError as exc:
+        # Starlette raises RuntimeError (rather than WebSocketDisconnect) when a
+        # client vanishes mid-handshake or drops abruptly. That is a normal
+        # network event, not a fault, so it must not spam the error log.
+        if "not connected" not in str(exc).lower() and "disconnect" not in str(exc).lower():
+            logger.exception("room websocket error")
     except Exception:
         logger.exception("room websocket error")
     finally:
