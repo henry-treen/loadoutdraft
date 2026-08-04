@@ -37,6 +37,24 @@ templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 
 
+def absolute_url(request: Request, path: str) -> str:
+    """Absolute URL that survives a TLS-terminating proxy.
+
+    Social scrapers need https:// for og:image — an http:// image on an https://
+    page is dropped as mixed content, which silently kills the link preview.
+    The platform proxy forwards over plain http, so the original scheme only
+    survives in X-Forwarded-Proto.
+    """
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    proto = proto.split(",")[0].strip() or "https"
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    host = host.split(",")[0].strip()
+    return f"{proto}://{host}{path}"
+
+
+templates.env.globals["absolute_url"] = absolute_url
+
+
 @app.on_event("startup")
 async def on_startup():
     db.init_db()
