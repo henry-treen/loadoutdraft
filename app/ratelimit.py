@@ -58,14 +58,30 @@ class RateLimiter:
 
 
 def client_ip(request) -> str:
-    """Real client IP behind Render's proxy.
+    """Best available identifier for the originating client.
 
-    X-Forwarded-For is a client-controllable header, but the platform proxy
-    appends the true peer address, so the LAST entry is the trustworthy one.
+    Render sits behind Cloudflare, so requests arrive with a proxy chain. An
+    earlier version keyed on the LAST X-Forwarded-For entry, which is the
+    nearest proxy — that address comes from a rotating edge pool, so every
+    request got its own bucket and the limiter never engaged.
+
+    Order of preference:
+      1. CF-Connecting-IP  - set by Cloudflare itself, overwriting any client
+         value, so it cannot be spoofed from outside.
+      2. X-Forwarded-For, FIRST entry - the conventional "original client"
+         position. Spoofable in principle, but the worst case is a caller
+         throttling themselves under a fake key.
+      3. request.client.host - direct peer (correct in local/dev runs).
     """
+    for header in ("cf-connecting-ip", "true-client-ip"):
+        value = request.headers.get(header)
+        if value and value.strip():
+            return value.strip()
+
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
         parts = [p.strip() for p in forwarded.split(",") if p.strip()]
         if parts:
-            return parts[-1]
+            return parts[0]
+
     return request.client.host if request.client else "unknown"

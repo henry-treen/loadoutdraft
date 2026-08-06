@@ -244,3 +244,21 @@ async def ws_room(websocket: WebSocket, code: str):
 @app.get("/healthz")
 def healthz():
     return JSONResponse({"ok": True})
+
+
+@app.get("/api/diag")
+def api_diag(request: Request):
+    """Operational visibility: how the app sees a request behind the proxy, and
+    how many rooms are resident. Deliberately exposes nothing sensitive - the
+    caller's own IP and room counts only."""
+    return JSONResponse(
+        {
+            "resolvedClientKey": client_ip(request),
+            "scheme": request.url.scheme,
+            "forwardedProto": request.headers.get("x-forwarded-proto"),
+            "forwardedFor": request.headers.get("x-forwarded-for"),
+            "cfConnectingIp": request.headers.get("cf-connecting-ip"),
+            "directPeer": request.client.host if request.client else None,
+            "liveRooms": len(manager.rooms),
+        }
+    )
