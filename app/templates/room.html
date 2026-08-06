@@ -29,8 +29,14 @@
 </div>
 
 <div id="not-found-view" class="center-page" hidden>
-  <h1>Room {{ code }} was not found</h1>
-  <p class="muted" style="max-width: 24rem;">Double check the code with your host, or start a new game.</p>
+  <h1 id="reject-title">Room {{ code }} was not found</h1>
+  <p id="reject-body" class="muted" style="max-width: 24rem;">
+    Double check the code with your host, or start a new game.
+  </p>
+  <div class="cta-row" style="margin-top: 1.5rem; justify-content: center;">
+    <a href="/create" class="btn btn-primary">Create a game</a>
+    <a href="/join" class="btn btn-outline">Try another code</a>
+  </div>
 </div>
 
 <div id="room-view" class="container" style="padding-bottom: 6rem;" hidden>

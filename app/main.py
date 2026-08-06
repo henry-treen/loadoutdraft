@@ -178,6 +178,22 @@ def api_create_game(body: CreateGameBody, request: Request):
     raise HTTPException(status_code=500, detail="Could not allocate a room code, try again")
 
 
+async def reject_socket(websocket: WebSocket, reason: str, message: str):
+    """Turn a refusal into something the player can actually read.
+
+    Closing before accept() only produces a failed handshake, which the browser
+    reports without detail - so a full room looked identical to a missing one
+    and the UI said "room does not exist". Accepting first lets us state the
+    real reason before hanging up.
+    """
+    try:
+        await websocket.accept()
+        await websocket.send_json({"type": "rejected", "reason": reason, "message": message})
+        await websocket.close(code=1000)
+    except Exception:
+        pass
+
+
 @app.websocket("/ws/room/{code}")
 async def ws_room(websocket: WebSocket, code: str):
     code = code.upper()
@@ -185,19 +201,30 @@ async def ws_room(websocket: WebSocket, code: str):
     token = websocket.query_params.get("token")
 
     if not socket_limiter.allow(client_ip(websocket)):
-        await websocket.close(code=4429)
+        await reject_socket(
+            websocket, "rate_limited", "Too many connection attempts. Wait a moment and refresh."
+        )
         return
 
     room = await manager.get_or_load(code)
     if not room:
-        await websocket.close(code=4404)
+        await reject_socket(
+            websocket, "not_found", "That room code does not exist. Check it with your host."
+        )
         return
 
     async with room.lock:
-        if room.status == "lobby" and not token and len(room.players) >= room.max_players:
-            await websocket.close(code=4409)
-            return
-        player = room.resolve_player(token, name)
+        room_is_full = room.status == "lobby" and not token and len(room.players) >= room.max_players
+        if not room_is_full:
+            player = room.resolve_player(token, name)
+
+    if room_is_full:
+        await reject_socket(
+            websocket,
+            "room_full",
+            f"This room is full ({room.max_players} players). Ask the host to start a new one.",
+        )
+        return
 
     await websocket.accept()
     room.sockets[websocket] = player.id if player else None

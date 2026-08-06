@@ -41,6 +41,23 @@
     }
   }
   let quickFailCount = 0;
+  let rejected = false;
+
+  /** Terminal state: show why we cannot join, and stop retrying. */
+  function showRejection(reason, message) {
+    const view = document.getElementById("not-found-view");
+    const title = document.getElementById("reject-title");
+    const body = document.getElementById("reject-body");
+    const titles = {
+      room_full: "This room is full",
+      rate_limited: "Too many attempts",
+      not_found: "Room not found",
+      unreachable: "Could not reach that room",
+    };
+    if (title) title.textContent = titles[reason] || titles.not_found;
+    if (body) body.textContent = message;
+    showView(view);
+  }
 
   function showView(view) {
     [loadingView, nameGateView, notFoundView, roomView].forEach((v) => (v.hidden = v !== view));
@@ -79,6 +96,11 @@
       } else if (msg.type === "state") {
         room = msg.room;
         render();
+      } else if (msg.type === "rejected") {
+        // The server explained why it will not let us in. Reconnecting would
+        // just fail the same way, so stop and show the actual reason.
+        rejected = true;
+        showRejection(msg.reason, msg.message);
       } else if (msg.type === "error") {
         errorBanner.textContent = msg.message;
         errorBanner.hidden = false;
@@ -87,11 +109,13 @@
     });
 
     socket.addEventListener("close", () => {
+      if (rejected) return;
+
       if (Date.now() - connectStartedAt < 800) quickFailCount += 1;
       else quickFailCount = 0;
 
       if (quickFailCount >= 3) {
-        showView(notFoundView);
+        showRejection("unreachable", "Could not reach that room. Check the code, or try again in a moment.");
         return;
       }
       reconnectingBadge.hidden = roomView.hidden;
