@@ -100,6 +100,9 @@ class Room:
         self.current_bid = 0
         self.current_bidder_id = None
         self.round_ends_at: float | None = None
+        # Most recently resolved item, so clients can show what just happened
+        # instead of the item silently disappearing.
+        self.last_sold: dict | None = None
         self.sockets: dict[object, str | None] = {}  # ws -> player_id (None = spectator)
         self.lock = asyncio.Lock()
         self.round_task: asyncio.Task | None = None
@@ -172,6 +175,7 @@ class Room:
             "roundEndsAt": int(self.round_ends_at * 1000) if self.round_ends_at else None,
             "itemsTotal": len(self.items),
             "itemsResolved": sum(1 for i in self.items if i["status"] != "pending"),
+            "lastSold": self.last_sold,
             "verdict": None,
         }
         if self.status == "finished":
@@ -257,8 +261,24 @@ class Room:
                 item["status"] = "sold"
                 item["winner_id"] = winner.id
                 item["price"] = self.current_bid
+                self.last_sold = {
+                    "name": item["name"],
+                    "emoji": item["emoji"],
+                    "tier": item["tier"],
+                    "price": self.current_bid,
+                    "winnerId": winner.id,
+                    "winnerName": winner.name,
+                }
             else:
                 item["status"] = "unsold"
+                self.last_sold = {
+                    "name": item["name"],
+                    "emoji": item["emoji"],
+                    "tier": item["tier"],
+                    "price": 0,
+                    "winnerId": None,
+                    "winnerName": None,
+                }
             # game_items is a write-only history log keyed to catalog items.
             # Custom-pool items use synthetic negative ids that no catalog row
             # backs, so they are skipped rather than tripping the foreign key.

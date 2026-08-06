@@ -766,21 +766,76 @@ textarea.custom-items {
   justify-content: space-between;
 }
 
-.timer {
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 999px;
-  border: 1px solid var(--navy-600);
+/* countdown ring — the depleting arc reads faster than a bare number */
+.timer-ring {
+  position: relative;
+  width: 3rem;
+  height: 3rem;
+  flex: none;
+}
+
+.timer-ring svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.timer-track {
+  fill: none;
+  stroke: var(--navy-600);
+  stroke-width: 3;
+}
+
+.timer-progress {
+  fill: none;
+  stroke: var(--gold-500);
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.1s linear;
+}
+
+.timer-num {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   font-family: var(--font-mono);
-  font-size: 0.9rem;
+  font-size: 0.95rem;
+  color: var(--cream-100);
 }
 
-.timer.danger {
-  border-color: var(--red-500);
+.timer-ring.danger .timer-progress {
+  stroke: var(--red-500);
+}
+
+.timer-ring.danger .timer-num {
   color: var(--red-500);
+}
+
+.timer-ring.pulse {
+  animation: timer-pop 0.45s ease-out;
+}
+
+@keyframes timer-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.14);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timer-ring.pulse {
+    animation: none;
+  }
+  .timer-progress {
+    transition: none;
+  }
 }
 
 .item-card {
@@ -888,6 +943,58 @@ textarea.custom-items {
   background: currentColor;
 }
 
+/* one tap per bid — a stepper took six taps to raise $5 inside an 8s round */
+.quick-bids {
+  margin-top: 1.5rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 0.6rem;
+}
+
+.quick-bid {
+  border-radius: var(--radius);
+  border: 1px solid var(--navy-600);
+  background: var(--navy-800);
+  color: var(--cream-100);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  font-weight: 600;
+  /* generous target: this is tapped under time pressure on a phone */
+  padding: 1.05rem 0.75rem;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.quick-bid:hover:not(:disabled) {
+  border-color: var(--gold-500);
+}
+
+.quick-bid:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.quick-bid:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.quick-bid.primary {
+  grid-column: 1 / -1;
+  background: var(--gold-500);
+  border-color: var(--gold-500);
+  color: var(--navy-950);
+  font-size: 1.1rem;
+}
+
+.quick-bid.primary:hover:not(:disabled) {
+  background: var(--gold-600);
+}
+
+.quick-bid.all-in {
+  border-color: var(--red-500);
+  color: var(--red-500);
+}
+
 .bid-control {
   margin-top: 1.5rem;
   display: flex;
@@ -898,6 +1005,12 @@ textarea.custom-items {
   background: var(--navy-800);
   border-radius: var(--radius);
   padding: 1rem;
+}
+
+.bid-control.out-state {
+  color: var(--cream-400);
+  font-size: 0.9rem;
+  text-align: center;
 }
 
 .bid-control button.step {
@@ -1058,4 +1171,44 @@ textarea.custom-items {
   text-align: center;
   padding: 1.5rem;
   gap: 0.75rem;
+}
+
+/* transient result banner — pinned above the thumb on mobile */
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 1.25rem;
+  transform: translate(-50%, 140%);
+  max-width: min(92vw, 30rem);
+  border-radius: 999px;
+  border: 1px solid var(--navy-600);
+  background: var(--navy-800);
+  color: var(--cream-100);
+  padding: 0.8rem 1.35rem;
+  font-size: 0.92rem;
+  font-weight: 500;
+  text-align: center;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 50;
+  transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.28s ease;
+}
+
+#toast.show {
+  transform: translate(-50%, 0);
+  opacity: 1;
+}
+
+#toast.win {
+  border-color: var(--tier-uncommon);
+  background: color-mix(in oklab, var(--tier-uncommon) 16%, var(--navy-800));
+  color: var(--cream-100);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #toast {
+    transition: opacity 0.2s ease;
+    transform: translate(-50%, 0);
+  }
 }

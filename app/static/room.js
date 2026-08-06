@@ -27,6 +27,19 @@
   let bidAmount = 0;
   let lastMinBid = null;
   let countdownInterval = null;
+  let lastDangerSecond = null;
+  let lastResolvedCount = null;
+  let lastWonCount = null;
+
+  // Short vibration for key beats. Silent on desktop and on iOS Safari, which
+  // does not implement the API - purely additive, never required.
+  function buzz(ms) {
+    try {
+      if (navigator.vibrate) navigator.vibrate(ms);
+    } catch {
+      /* ignore */
+    }
+  }
   let quickFailCount = 0;
 
   function showView(view) {
@@ -147,9 +160,55 @@
 
   function render() {
     if (!room) return;
+    announceResolution();
     if (room.status === "lobby") renderLobby();
     else if (room.status === "active") renderActive();
     else renderResults();
+  }
+
+  /** Surface the result of the round that just ended, so items do not simply
+   *  vanish. Fires once per resolution, never on the initial state. */
+  function announceResolution() {
+    const resolved = room.itemsResolved;
+    if (lastResolvedCount === null) {
+      lastResolvedCount = resolved;
+      lastWonCount = wonCount();
+      return;
+    }
+    if (resolved <= lastResolvedCount) return;
+    lastResolvedCount = resolved;
+
+    const sold = room.lastSold;
+    if (!sold) return;
+
+    if (sold.winnerId && sold.winnerId === yourPlayerId) {
+      showToast(`${sold.emoji} You won ${sold.name} for $${sold.price}`, "win");
+      buzz([18, 60, 18]);
+    } else if (sold.winnerId) {
+      showToast(`${sold.emoji} ${sold.name} went to ${sold.winnerName} for $${sold.price}`);
+    } else {
+      showToast(`${sold.emoji} ${sold.name} went unsold`);
+    }
+    lastWonCount = wonCount();
+  }
+
+  function wonCount() {
+    const you = room && room.players.find((p) => p.id === yourPlayerId);
+    return you ? you.wonItems.length : 0;
+  }
+
+  let toastTimer = null;
+  function showToast(text, kind) {
+    let el = document.getElementById("toast");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "toast";
+      document.body.appendChild(el);
+    }
+    el.className = `toast show ${kind || ""}`;
+    el.textContent = text;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
   }
 
   function tierBadge(tier) {
@@ -290,6 +349,22 @@
          </div>`
       : `<div class="item-card"><p class="muted">Waiting for the next item...</p></div>`;
 
+    // One tap per bid. A stepper needed six taps to raise by $5, which does not
+    // fit inside an 8 second round.
+    const quickBids = [];
+    if (you) {
+      const budget = you.budgetRemaining;
+      quickBids.push({ amount: minBid, label: `Bid $${minBid}`, primary: true });
+      for (const bump of [2, 5]) {
+        const amount = minBid + bump;
+        if (amount <= budget) quickBids.push({ amount, label: `+$${bump}` });
+      }
+      // Going all-in is a real tactic, and awkward to reach by tapping.
+      if (budget > minBid && !quickBids.some((q) => q.amount === budget)) {
+        quickBids.push({ amount: budget, label: `All in $${budget}`, allIn: true });
+      }
+    }
+
     let bidControlHtml;
     if (!you) {
       bidControlHtml = `<p class="muted" style="margin-top: 1.5rem; text-align: center;">You are watching this round.</p>`;
@@ -298,13 +373,23 @@
            <span class="leading-check">✓</span>
            <span>Top bid is yours. Wait for someone to outbid you.</span>
          </div>`;
+    } else if (canBid) {
+      bidControlHtml = `<div class="quick-bids">
+        ${quickBids
+          .map(
+            (q) =>
+              `<button type="button" class="quick-bid ${q.primary ? "primary" : ""} ${q.allIn ? "all-in" : ""}"
+                 data-amount="${q.amount}">${q.label}</button>`,
+          )
+          .join("")}
+      </div>`;
     } else {
-      bidControlHtml = `<div class="bid-control">
-           <button class="step" id="bid-dec" ${!canBid || bidAmount <= minBid ? "disabled" : ""} aria-label="Lower bid">-</button>
-           <span class="bid-value">$${bidAmount}</span>
-           <button class="step" id="bid-inc" ${!canBid || bidAmount >= maxAllowed ? "disabled" : ""} aria-label="Raise bid">+</button>
-           <button class="btn btn-primary" id="bid-submit" ${!canBid ? "disabled" : ""} style="margin-left: 0.5rem;">Place bid</button>
-         </div>`;
+      // canBid is false: out of slots, or cannot afford the next bid.
+      const reason =
+        you.slotsRemaining <= 0
+          ? "Your loadout is full. Sit back and watch."
+          : `You need $${minBid} to bid and have $${you.budgetRemaining}.`;
+      bidControlHtml = `<div class="bid-control out-state"><span>${reason}</span></div>`;
     }
 
     const sidebarHtml = room.players
@@ -333,7 +418,13 @@
         <div>
           <div class="round-head">
             <p class="eyebrow">Item ${room.itemsResolved + 1} of ${room.itemsTotal}</p>
-            <span id="timer" class="timer">0</span>
+            <div class="timer-ring" id="timer">
+              <svg viewBox="0 0 44 44" aria-hidden="true">
+                <circle class="timer-track" cx="22" cy="22" r="19" />
+                <circle class="timer-progress" id="timer-arc" cx="22" cy="22" r="19" />
+              </svg>
+              <span class="timer-num" id="timer-num">0</span>
+            </div>
           </div>
           ${itemHtml}
           ${bidControlHtml}
@@ -342,40 +433,50 @@
       </div>
     `;
 
-    const decBtn = document.getElementById("bid-dec");
-    const incBtn = document.getElementById("bid-inc");
-    const bidValue = roomBody.querySelector(".bid-value");
-    const submitBtn = document.getElementById("bid-submit");
-
-    if (decBtn) {
-      decBtn.addEventListener("click", () => {
-        bidAmount = Math.max(minBid, bidAmount - 1);
-        bidValue.textContent = `$${bidAmount}`;
-        decBtn.disabled = bidAmount <= minBid;
+    roomBody.querySelectorAll(".quick-bid").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const amount = Number(btn.dataset.amount);
+        // Disable the whole row immediately: a double-tap on a laggy phone
+        // would otherwise fire two bids and overshoot.
+        roomBody.querySelectorAll(".quick-bid").forEach((b) => (b.disabled = true));
+        buzz(12);
+        send({ type: "place_bid", amount });
       });
-    }
-    if (incBtn) {
-      incBtn.addEventListener("click", () => {
-        bidAmount = Math.min(maxAllowed, bidAmount + 1);
-        bidValue.textContent = `$${bidAmount}`;
-        incBtn.disabled = bidAmount >= maxAllowed;
-      });
-    }
-    if (submitBtn) {
-      submitBtn.addEventListener("click", () => send({ type: "place_bid", amount: bidAmount }));
-    }
+    });
 
     clearInterval(countdownInterval);
     tickTimer();
-    countdownInterval = setInterval(tickTimer, 200);
+    countdownInterval = setInterval(tickTimer, 100);
   }
+
+  const RING_CIRCUMFERENCE = 2 * Math.PI * 19; // r=19 in the SVG viewBox
 
   function tickTimer() {
     const el = document.getElementById("timer");
-    if (!el || !room || !room.roundEndsAt) return;
-    const secondsLeft = Math.max(0, Math.ceil((room.roundEndsAt - Date.now()) / 1000));
-    el.textContent = String(secondsLeft);
-    el.classList.toggle("danger", secondsLeft <= 3);
+    const num = document.getElementById("timer-num");
+    const arc = document.getElementById("timer-arc");
+    if (!el || !num || !arc || !room || !room.roundEndsAt) return;
+
+    const msLeft = Math.max(0, room.roundEndsAt - Date.now());
+    const secondsLeft = Math.ceil(msLeft / 1000);
+    const total = (room.roundSeconds || 8) * 1000;
+    const fraction = Math.max(0, Math.min(1, msLeft / total));
+
+    num.textContent = String(secondsLeft);
+    arc.style.strokeDasharray = `${RING_CIRCUMFERENCE}`;
+    arc.style.strokeDashoffset = `${RING_CIRCUMFERENCE * (1 - fraction)}`;
+
+    const danger = secondsLeft <= 3;
+    el.classList.toggle("danger", danger);
+    // One pulse per second in the final seconds, not once per animation frame.
+    if (danger && secondsLeft !== lastDangerSecond) {
+      lastDangerSecond = secondsLeft;
+      el.classList.remove("pulse");
+      void el.offsetWidth; // restart the CSS animation
+      el.classList.add("pulse");
+      buzz(8);
+    }
+    if (!danger) lastDangerSecond = null;
   }
 
   function renderResults() {
